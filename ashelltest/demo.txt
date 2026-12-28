@@ -1,0 +1,6 @@
+Hello from a-shell-apps!
+
+This file is the test build listed in ashelltest/source.json.
+The test app downloaded it, checked its size and SHA-256, and showed this text.
+Repository: https://github.com/martinAJM03/a-shell-apps
+Version: 1.0.0

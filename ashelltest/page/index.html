@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>a-Shell Test App</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="hero">
+    <div class="eyebrow">a-Shell test app</div>
+    <h1>Source Pull</h1>
+    <p class="lede">A local web page rendered inside a-Shell. Python pulls a source from GitHub and downloads a test build.</p>
+  </header>
+  <div id="status" class="banner" hidden></div>
+  <main id="content" aria-live="polite">
+    <section class="card"><p class="muted">Connecting to the local server…</p></section>
+  </main>
+  <footer>
+    Served by Python on <code>127.0.0.1</code> &middot; Rendered in a-Shell's web view
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
