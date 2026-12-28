@@ -1,1 +1,181 @@
 # a-shell-apps
+
+A small test app for [a-Shell](https://apps.apple.com/app/id1473805438). It copies the way
+[BariStore](https://github.com/barismd/BariStore) works inside a-Shell:
+
+- a local Python HTTP server serves a plain web page, and a-Shell displays it in a web view;
+- the app pulls an AltSource-format JSON catalog and a test build from this GitHub repository.
+
+It is a test app, not an App Store installer. It does not sign or install IPAs.
+
+## How BariStore works inside a-Shell
+
+This section describes BariStore's `main` branch as read on 2026-12-28. The important files are
+[`baristore/main.py`](https://github.com/barismd/BariStore/blob/main/baristore/main.py),
+[`baristore/web.py`](https://github.com/barismd/BariStore/blob/main/baristore/web.py),
+[`baristore/bridge.py`](https://github.com/barismd/BariStore/blob/main/baristore/bridge.py),
+[`baristore/store.py`](https://github.com/barismd/BariStore/blob/main/baristore/store.py), and
+[`docs/how-it-works.md`](https://github.com/barismd/BariStore/blob/main/docs/how-it-works.md).
+
+### Install and start
+
+The install line downloads the `main` tarball, puts the Python package in
+`~/Documents/.baristore/app/baristore`, and copies a small command to `~/Documents/bin/baristore`.
+a-Shell looks for commands in `~/Documents/bin` and runs a file whose first line is
+`#!/usr/bin/env python3` through Python.
+
+`baristore` then runs as a Python command inside a-Shell's own process. It uses only the standard
+library plus `cryptography` and Pillow, which a-Shell already ships. There is no pip install step.
+
+### How the app is rendered
+
+BariStore does not draw native buttons. It runs a local web app:
+
+1. Python starts a small HTTP server on `127.0.0.1` at a free port. Every route is under a random
+   32-character key, so the address looks like `http://127.0.0.1:<port>/<key>/`. The server checks the
+   `Host` header and rejects other hosts. This keeps other apps and websites on the device from
+   reading the page or sending actions to the server.
+2. The page is plain HTML, CSS, and JavaScript in `baristore/page/`. The server sends those files as
+   they are; there is no build step. The page polls `GET /api/state` about once a second and sends
+   taps to `POST /api/action`. Python answers from memory. Slow work runs on one task thread at a
+   time, and the page shows its step and asks questions while still polling.
+3. BariStore normally shows the page in a `WKWebView` of its own. Because Python runs inside the
+   a-Shell process, `bridge.py` uses the Objective-C runtime through `ctypes` on the main thread. It
+   creates a view controller presented full screen over a-Shell's window and pins the web view above
+   the keyboard layout guide. BariStore added this because a-Shell's own browser view jumped with the
+   keyboard and did not resize after the device turned. BariStore's own view also turns off WebKit's
+   edge swipes, hides a-Shell's navigator bar, and puts a-Shell back when BariStore quits.
+4. If the own view cannot be presented, BariStore falls back to a-Shell's own web view:
+   `internalbrowser <url>`, with the navigator bar hidden. That is the same command a user can type
+   in a-Shell.
+5. iOS can suspend a-Shell when it leaves the foreground, and a-Shell reloads its page when it comes
+   back. BariStore watches for this. Its server makes its listener again on the same port, the page
+   shows "Reconnecting…" and keeps polling, and the page saves navigation state and the last answer
+   in `sessionStorage` so it can paint the previous screen before the new state arrives. After a
+   self-update, BariStore starts the new build in the same Python at the same address and the page
+   reloads itself.
+
+The test app in this repository follows the same pattern in a smaller form: a Python server on a
+random local port under a random key, a page that polls state and posts actions, and rendering with
+`internalbrowser <url>`. It does not use BariStore's Objective-C view bridge.
+
+### How it downloads from the source
+
+A BariStore **source** is an AltStore-format JSON file. It has a name, an identifier, and an `apps`
+list. Each app has details such as `bundleIdentifier`, `name`, `developerName`, and `versions`; each
+version has `version`, `downloadURL`, `size`, and other fields. BariStore also reads optional fields
+such as `sha256` and beta tracks (`releaseChannels`).
+
+When BariStore refreshes its sources:
+
+1. `store.read_source()` does an HTTPS GET of each enabled source with a `BariStore/<version>` user
+   agent. A source that does not answer, answers with an error, or is not valid AltSource JSON is
+   rejected. An added source is read before it is saved. Sources are read eight at a time.
+2. `parse_source()` turns the JSON into the catalog shape the page uses: one entry per app, with one
+   version per source and track. An app listed by several sources keeps the first source's details
+   and the other sources' versions.
+3. The parsed result and the built catalog are written under `~/Documents/.baristore/` so the next
+   start can show the last catalog before the network answers. A source that fails keeps what it gave
+   last. Icons and screenshots are shrunk and cached.
+4. BariStore's own source is not fetched from GitHub's API at runtime. A GitHub Actions workflow
+   builds `apps.json` on the `altsource` branch every hour, so the store avoids GitHub API rate
+   limits. The source is still an ordinary AltSource and can be removed like any other.
+
+When the user installs or updates an app:
+
+1. BariStore takes the version's `downloadURL` and calls `store.download()`. It streams the IPA to a
+   `.part` file in `~/Documents/.baristore/ipas/`, one chunk at a time, so a large IPA is not held in
+   memory.
+2. The download is accepted only when it has the length the server gave in `Content-Length`, when
+   its SHA-256 matches the source's published `sha256` if one was given, and when the end of a ZIP
+   directory is present. A checked earlier copy is reused. The source's `size` field is used for the
+   progress display; it is not trusted as the final size because some sources publish wrong values.
+3. The verified IPA goes through the rest of the pipeline: read its bundle, create App IDs and
+   profiles with Apple, sign it with the certificate and key, repack it, then send it to the device
+   over AFC and install it through `installation_proxy`.
+
+BariStore updates itself the same way in miniature: it downloads the branch tarball, checks the
+version and that every file compiles, then swaps the new package and command into place with a
+rename.
+
+## How the test app maps to BariStore
+
+| BariStore | This test app |
+|---|---|
+| `curl -fsSL .../install.sh \| sh` | Same pattern: `install.sh` downloads the branch tarball, validates it, puts the package in `~/Documents/.ashell-test/app/ashelltest`, and installs `~/Documents/bin/ashell-test` |
+| Local HTTP server on `127.0.0.1`, random port and key | Same, in `ashelltest/web.py` |
+| Plain HTML/CSS/JS page in `baristore/page/`, no build step | Plain page in `ashelltest/page/` |
+| Page polls `/api/state`, sends taps to `/api/action` | Same routes and polling pattern |
+| Own `WKWebView` via `bridge.py`, fallback `internalbrowser` | `internalbrowser` directly |
+| AltSource JSON fetched over HTTPS and parsed into a catalog | `ashelltest/source.py` fetches and parses `ashelltest/source.json` from GitHub |
+| IPA streamed to disk and checked by length and SHA-256 | Demo build streamed to `~/Documents/.ashell-test/cache/` and checked by length and SHA-256 |
+| Reuses a checked cached copy | Same |
+| Writes the last catalog to disk | Same, in `~/Documents/.ashell-test/catalog.json` |
+
+If GitHub cannot be reached, the test app loads a copy installed with the package and says so on the
+page. It does not hide the failure. The bundled copy makes the app usable for a local test while the
+repository is private, because GitHub serves raw files from private repositories only with a token.
+
+## Install and use
+
+In a-Shell or a-Shell mini:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/install.sh | sh
+ashell-test
+```
+
+The page opens in a-Shell's web view. Tap **Refresh from source** to pull the catalog again and
+**Download build** to pull the demo build. Swipe back to the terminal and type `quit` to stop the
+app; `log` prints its log. You can also run the pull without the page:
+
+```sh
+ashell-test refresh
+ashell-test --version
+```
+
+Options:
+
+```text
+ashell-test [--source URL] [--port PORT] [--no-browser]
+ashell-test refresh [--source URL]
+```
+
+`--source` defaults to
+`https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/ashelltest/source.json`. The same
+default can be changed with the `ASHELL_TEST_SOURCE` environment variable.
+
+**Repository visibility:** GitHub only serves `raw.githubusercontent.com` and `codeload.github.com`
+files without authentication when the repository is public. If this repository is private, make it
+public before running the install line on a phone, or install from a local tarball with
+`ASHELL_TEST_TARBALL=file:///path/to/a-shell-apps-main.tar.gz`.
+
+For local testing outside a-Shell:
+
+```sh
+python3 -m ashelltest.main refresh --source http://127.0.0.1:8000/ashelltest/source.json
+python3 -m ashelltest.main --source http://127.0.0.1:8000/ashelltest/source.json --no-browser
+```
+
+## Repository layout
+
+```text
+install.sh                  one-line installer (same flow as BariStore's)
+ashelltest/
+  __init__.py               version and GitHub addresses
+  command.py                copied to ~/Documents/bin/ashell-test
+  validate.py               install-time check: required files, every .py compiles
+  main.py                   command line, local server, internalbrowser
+  web.py                    localhost server, random key, state/action routes
+  store.py                  state, one task at a time, source pulls and downloads
+  source.py                 AltSource fetch/parse and checked downloads
+  source.json               AltSource-format test source
+  demo.txt                  the test build the source points at
+  page/
+    index.html
+    style.css
+    app.js                  polls /api/state, posts /api/action
+```
+
+The app uses only the Python standard library and targets the Python 3.13 that a-Shell ships. The
+code was tested locally on Python 3.12 and avoids syntax newer than Python 3.9.

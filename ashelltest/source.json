@@ -1,0 +1,26 @@
+{
+  "name": "a-shell-apps Test Source",
+  "identifier": "com.martinajm03.a-shell-apps.source",
+  "apps": [
+    {
+      "name": "Hello a-Shell",
+      "bundleIdentifier": "com.martinajm03.a-shell-apps.hello",
+      "developerName": "martinAJM03",
+      "subtitle": "Test build pulled from GitHub",
+      "localizedDescription": "A small test build. The test app pulls this source file and downloads this build from the a-shell-apps repository.",
+      "tintColor": "#15337F",
+      "category": "utility",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-28T00:00:00Z",
+          "downloadURL": "https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/ashelltest/demo.txt",
+          "size": 239,
+          "sha256": "74722eabd2948b904ddb42f905d3b3c36edfab519006e2e5a5c6c51b5dc4ebd9",
+          "minOSVersion": "17.4",
+          "localizedDescription": "First test build."
+        }
+      ]
+    }
+  ]
+}
