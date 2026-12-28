@@ -53,19 +53,36 @@ body {
 }
 h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 4px 0 8px; }
 .lede { color: var(--muted); margin: 0; font-size: 15px; }
-.pen-link {
-  display: inline-block;
-  margin-top: 12px;
-  padding: 9px 14px;
+.app-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+.app-meta code { color: var(--text); font-size: 12px; }
+.install-line {
+  margin: 0 0 12px;
+  padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--accent);
-  font-size: 14px;
-  font-weight: 600;
+  background: var(--code);
+  color: var(--muted);
+  font-size: 11px;
+}
+.install-line span { display: block; margin-bottom: 2px; }
+.install-line code { display: block; color: var(--text); overflow-wrap: anywhere; }
+.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
 }
-.pen-link:active { transform: scale(0.98); }
+.btn.secondary { background: var(--code); color: var(--text); border: 1px solid var(--line); }
+.btn.secondary:active { background: var(--line); }
+pre.output { margin-top: 8px; max-height: 220px; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);

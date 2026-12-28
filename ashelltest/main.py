@@ -1,17 +1,20 @@
-"""The `ashell-test` command.
+"""The App Library command (`ashell-test` and `app-library`).
 
-    ashell-test             open the test app in a-Shell's web view
+    ashell-test             open the App Library in a-Shell's web view
     ashell-test refresh     pull the source and print the catalog, no page
+    ashell-test --page draw open an app page first (also: --page hello)
     ashell-test --version
 
-The app serves a page on 127.0.0.1 under a random key and opens it with
-a-Shell's `internalbrowser`. The page polls the local server, which pulls the
-source JSON from GitHub and downloads a test build.
+The App Library serves a page on 127.0.0.1 under a random key and opens it
+with a-Shell's `internalbrowser`. The page polls the local server, which pulls
+the source JSON from GitHub, runs an app's curl install command, and opens an
+installed app's page from inside the library.
 """
 
 import argparse
 import os
 import queue
+import re
 import secrets
 import subprocess
 import sys
@@ -72,7 +75,7 @@ def refresh_only(source_url):
     return 0
 
 
-def serve(source_url, port, no_browser):
+def serve(source_url, port, no_browser, page=""):
     store = Store(source_url, data_dir())
     web = Web(store, secrets.token_hex(16), port=port)
     try:
@@ -81,12 +84,15 @@ def serve(source_url, port, no_browser):
         say("Cannot serve the page on port %d: %s" % (port, e))
         return 1
     url = web.url()
-    say("a-Shell Test App %s" % VERSION)
+    page = page.strip().lower()
+    if page and re.match(r"^[a-z0-9-]+$", page):
+        url += page
+    say("App Library %s" % VERSION)
     say()
     say("Source: %s" % source_url)
     shown = False if no_browser else show_page(url)
     if shown:
-        say("Test App runs in this window.")
+        say("App Library runs in this window.")
         say("Type quit to close it, log for its log.")
     else:
         say("Open this address in a browser:")
@@ -127,7 +133,7 @@ def serve(source_url, port, no_browser):
     finally:
         web.stop()
     store.log("quit")
-    say("Test App closed. Type ashell-test to open it again.")
+    say("App Library closed. Type app-library to open it again (ashell-test also works).")
     return 0
 
 
@@ -145,10 +151,11 @@ def main(argv=None):
                         help="source JSON address (default: this repository on GitHub)")
     parser.add_argument("--port", type=int, default=0, help="local port (default: pick a free port)")
     parser.add_argument("--no-browser", action="store_true", help="do not open a-Shell's web view")
+    parser.add_argument("--page", default="", help="app page to open first (draw or hello)")
     args = parser.parse_args(argv)
     if args.port < 0 or args.port > 65535:
         say("The port must be from 0 to 65535.")
         return 1
     if args.command == "refresh":
         return refresh_only(args.source)
-    return serve(args.source, args.port, args.no_browser)
+    return serve(args.source, args.port, args.no_browser, args.page)

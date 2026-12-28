@@ -15,6 +15,7 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/hello": ("hello.html", "text/html; charset=utf-8"),
     "/draw": ("draw.html", "text/html; charset=utf-8"),
     "/draw.css": ("draw.css", "text/css; charset=utf-8"),
     "/draw.js": ("draw.js", "text/javascript; charset=utf-8"),
@@ -115,8 +116,8 @@ class Handler(BaseHTTPRequestHandler):
         action = request.get("action")
         if action == "refresh":
             ok, message = store.start_refresh()
-        elif action == "download":
-            ok, message = store.start_download(request.get("key"))
+        elif action == "install":
+            ok, message = store.start_install(request.get("key"))
         else:
             return self._json({"ok": False, "message": "Unknown action."}, 400)
         if not ok:

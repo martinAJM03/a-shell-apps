@@ -15,13 +15,6 @@ function esc(value) {
   }[ch]));
 }
 
-function sizeText(n) {
-  n = Number(n) || 0;
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1048576).toFixed(1) + " MB";
-}
-
 function when(sec) {
   if (!sec) return "never";
   try { return new Date(Number(sec) * 1000).toLocaleString(); } catch (e) { return ""; }
@@ -97,7 +90,7 @@ function render() {
     "</dl>" +
     (s.note ? '<p class="note">' + esc(s.note) + "</p>" : "") +
     '<button class="btn" data-action="refresh"' + (task ? " disabled" : "") + ">" +
-      (task ? "Working…" : "Refresh from source") + "</button>" +
+      (task ? "Working…" : "Refresh from GitHub") + "</button>" +
     "</section>";
 
   // Task result
@@ -105,17 +98,12 @@ function render() {
     const cls = result.warning ? "warn" : (result.ok ? "ok" : "err");
     html += '<section class="banner ' + cls + '"><b>' + esc(result.title || "") + "</b><span>" +
       esc(result.message || "") + "</span>";
-    if (result.ok && result.bytes != null) {
-      html += '<div class="meta"><span>' + esc(sizeText(result.bytes)) + "</span>" +
-        (result.verified ? "<span>SHA-256 checked</span>" : "") +
-        "<span>" + esc(viaLabel(result.via)) + "</span></div>";
-    }
-    if (result.preview) html += "<pre>" + esc(result.preview) + "</pre>";
+    if (result.output) html += '<pre class="output">' + esc(result.output) + "</pre>";
     html += "</section>";
   }
 
   // Apps in the source
-  html += '<section class="card"><div class="card-head"><h2>Apps in this source</h2><span class="count">' +
+  html += '<section class="card"><div class="card-head"><h2>Apps</h2><span class="count">' +
     apps.length + "</span></div>";
   if (!apps.length) {
     html += '<p class="muted">No apps yet. Refresh the source to pull the catalog.</p>';
@@ -124,23 +112,46 @@ function render() {
     const v = (app.versions || [])[0] || {};
     const tint = /^#[0-9a-fA-F]{6}$/.test(app.tint || "") ? app.tint : "#15337f";
     const initial = (app.name || "?").trim().slice(0, 1).toUpperCase() || "?";
+    const installed = !!app.installed;
+    const busy = !!task;
+    const command = app.command || "";
+    const page = app.page || "";
     html += '<article class="app">' +
       '<div class="app-top">' +
         '<div class="icon" style="background:' + tint + '">' + esc(initial) + "</div>" +
         '<div class="app-info">' +
           '<div class="app-title"><h3>' + esc(app.name) + "</h3>" +
-            '<span class="ver">' + esc(v.version || "—") + "</span></div>" +
+            '<span class="ver">' + esc(v.version || "—") + "</span>" +
+            '<span class="tag ' + (installed ? "live" : "") + '">' + (installed ? "Installed" : "Not installed") + "</span></div>" +
           '<div class="dev">' + esc(app.developer || "") +
             (app.subtitle ? " · " + esc(app.subtitle) : "") + "</div>" +
           '<div class="bundle mono">' + esc(app.bundle_id) + "</div>" +
         "</div>" +
       "</div>" +
-      '<p class="desc">' + esc(app.description || "") + "</p>" +
-      '<div class="build-row"><span>' + esc(v.size ? sizeText(v.size) : "size unknown") +
-        (v.date ? " · " + esc(String(v.date).slice(0, 10)) : "") + "</span>" +
-        '<button class="btn small" data-action="download" data-key="' + esc(app.key) + '"' +
-          (task ? " disabled" : "") + ">Download build</button></div>" +
-      "</article>";
+      '<p class="desc">' + esc(app.description || "") + "</p>";
+    if (command) {
+      html += '<div class="app-meta"><span>Command: <code>' + esc(command) + "</code></span>" +
+        (v.date ? "<span>Released " + esc(String(v.date).slice(0, 10)) + "</span>" : "") + "</div>";
+    }
+    if (app.install_command) {
+      html += '<div class="install-line"><span>Install command</span><code>' + esc(app.install_command) + "</code></div>";
+    }
+    html += '<div class="build-row"><div class="actions">';
+    if (installed && page) {
+      html += '<a class="btn small" href="' + esc(page) + '">Open</a>';
+      if (app.can_install) {
+        html += '<button class="btn small secondary" data-action="install" data-key="' + esc(app.key) + '"' +
+          (busy ? " disabled" : "") + ">Reinstall</button>";
+      }
+    } else if (app.can_install) {
+      html += '<button class="btn small" data-action="install" data-key="' + esc(app.key) + '"' +
+        (busy ? " disabled" : "") + ">" + (busy ? "Working…" : "Install") + "</button>";
+    } else if (installed) {
+      html += '<span class="muted">Installed. Run <code>' + esc(command) + "</code> in a-Shell.</span>";
+    } else {
+      html += '<span class="muted">No install command in this source.</span>';
+    }
+    html += "</div></div></article>";
   }
   html += "</section>";
 
@@ -183,7 +194,7 @@ $("content").addEventListener("click", (event) => {
   if (!btn || btn.disabled) return;
   const action = btn.dataset.action;
   if (action === "refresh") act("refresh");
-  else if (action === "download") act("download", { key: btn.dataset.key });
+  else if (action === "install") act("install", { key: btn.dataset.key });
 });
 
 async function loop() {

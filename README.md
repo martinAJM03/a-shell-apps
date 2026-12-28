@@ -1,12 +1,14 @@
 # a-shell-apps
 
-A small test app for [a-Shell](https://apps.apple.com/app/id1473805438). It copies the way
+The App Library for [a-Shell](https://apps.apple.com/app/id1473805438). It copies the way
 [BariStore](https://github.com/barismd/BariStore) works inside a-Shell:
 
 - a local Python HTTP server serves a plain web page, and a-Shell displays it in a web view;
-- the app pulls an AltSource-format JSON catalog and a test build from this GitHub repository.
+- the library pulls an AltSource-format JSON catalog from this GitHub repository;
+- each app has a curl install command. Tapping Install runs that command in a-Shell's shell.
+  When it is installed, its command is in `~/Documents/bin` and Open shows the app in the library.
 
-It is a test app, not an App Store installer. It does not sign or install IPAs.
+It is not an App Store installer. It does not sign or install IPAs.
 
 ## How BariStore works inside a-Shell
 
@@ -98,18 +100,17 @@ BariStore updates itself the same way in miniature: it downloads the branch tarb
 version and that every file compiles, then swaps the new package and command into place with a
 rename.
 
-## How the test app maps to BariStore
+## How the App Library maps to BariStore
 
-| BariStore | This test app |
+| BariStore | This App Library |
 |---|---|
-| `curl -fsSL .../install.sh \| sh` | Same pattern: `install.sh` downloads the branch tarball, validates it, puts the package in `~/Documents/.ashell-test/app/ashelltest`, and installs `~/Documents/bin/ashell-test` |
+| `curl -fsSL .../install.sh \| sh` | Same pattern: `install.sh` downloads the branch tarball, validates it, puts the package in `~/Documents/.ashell-test/app/ashelltest`, and installs `~/Documents/bin/ashell-test` and `app-library` |
 | Local HTTP server on `127.0.0.1`, random port and key | Same, in `ashelltest/web.py` |
-| Plain HTML/CSS/JS page in `baristore/page/`, no build step | Plain page in `ashelltest/page/` |
+| Plain HTML/CSS/JS page in `baristore/page/`, no build step | Plain pages in `ashelltest/page/` (library, Pen Test, Hello) |
 | Page polls `/api/state`, sends taps to `/api/action` | Same routes and polling pattern |
 | Own `WKWebView` via `bridge.py`, fallback `internalbrowser` | `internalbrowser` directly |
 | AltSource JSON fetched over HTTPS and parsed into a catalog | `ashelltest/source.py` fetches and parses `ashelltest/source.json` from GitHub |
-| IPA streamed to disk and checked by length and SHA-256 | Demo build streamed to `~/Documents/.ashell-test/cache/` and checked by length and SHA-256 |
-| Reuses a checked cached copy | Same |
+| Install runs through BariStore's own installer | Each app has a curl install command (`downloadURL` is its install script). Install runs `curl -fsSL '<script>' \| sh` through a-Shell's `sh`, then checks the app command is in `~/Documents/bin` |
 | Writes the last catalog to disk | Same, in `~/Documents/.ashell-test/catalog.json` |
 
 If GitHub cannot be reached, the test app loads a copy installed with the package and says so on the
@@ -122,27 +123,45 @@ In a-Shell or a-Shell mini:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/install.sh | sh
-ashell-test
+app-library
 ```
 
-The page opens in a-Shell's web view. Tap **Refresh from source** to pull the catalog again and
-**Download build** to pull the demo build. Swipe back to the terminal and type `quit` to stop the
-app; `log` prints its log. You can also run the pull without the page:
+`ashell-test` runs the same App Library. The page opens in a-Shell's web view and pulls the app
+catalog from GitHub. Tap **Refresh from GitHub** to pull it again.
+
+Each app card shows its command and its install command, for example:
+
+```sh
+curl -fsSL 'https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/apps/pen/install.sh' | sh
+```
+
+Tap **Install** to run that line. Python feeds it to a-Shell's `sh` (the way BariStore runs
+a-Shell commands through subprocess), shows the output, and marks the app installed when its
+command appears in `~/Documents/bin`. Tap **Open** to use the app inside the library. The apps are:
+
+- **Pen Test** (`pen-test`): a drawing page for Apple Pencil. Pen strokes use pressure for width,
+  and the top bar shows the input type, pressure and tilt. Turn on **Pen only** to ignore finger
+  touches. It cannot use native Pencil features such as double tap or squeeze, because a web
+  view does not receive them.
+- **Hello a-Shell** (`hello-ashell`): a small sample page.
+
+Swipe back to the terminal and type `quit` to stop the library; `log` prints its log. You can
+also run the pull without the page:
 
 ```sh
 ashell-test refresh
 ashell-test --version
 ```
 
-Tap **Pen test** on the page to open a drawing page for Apple Pencil. It uses browser pointer
-events: pen strokes use pressure for width, and the top bar shows the input type, pressure and
-tilt. Turn on **Pen only** to ignore finger touches. It cannot use native Pencil features such as
-double tap or squeeze, because a web view does not receive them. Tap **Store** to go back.
+Each installed app command works on its own in the terminal too: `pen-test` opens the drawing
+page and `hello-ashell` opens the Hello page. Each app also has its own install line, for
+example `curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/apps/pen/install.sh | sh`.
 
 Options:
 
 ```text
-ashell-test [--source URL] [--port PORT] [--no-browser]
+app-library [--source URL] [--port PORT] [--no-browser] [--page draw|hello]
+ashell-test [the same options]
 ashell-test refresh [--source URL]
 ```
 
@@ -166,21 +185,26 @@ python3 -m ashelltest.main --source http://127.0.0.1:8000/ashelltest/source.json
 
 ```text
 install.sh                  one-line installer (same flow as BariStore's)
+apps/
+  pen/install.sh            install script for Pen Test (APP_LIBRARY_APP=pen)
+  hello/install.sh          install script for Hello a-Shell (APP_LIBRARY_APP=hello)
 ashelltest/
   __init__.py               version and GitHub addresses
-  command.py                copied to ~/Documents/bin/ashell-test
+  command.py                copied to ~/Documents/bin/ashell-test, app-library,
+                            pen-test, hello-ashell; the name picks the page
   validate.py               install-time check: required files, every .py compiles
   main.py                   command line, local server, internalbrowser
   web.py                    localhost server, random key, state/action routes
-  store.py                  state, one task at a time, source pulls and downloads
-  source.py                 AltSource fetch/parse and checked downloads
-  source.json               AltSource-format test source
-  demo.txt                  the test build the source points at
+  store.py                  state, one task at a time, source pulls and installs
+  source.py                 AltSource fetch/parse; install script downloads
+  installer.py              runs the curl install command through sh
+  source.json               AltSource-format app catalog
   page/
-    index.html
+    index.html              App Library
     style.css
     app.js                  polls /api/state, posts /api/action
-    draw.html               Apple Pencil drawing test page
+    hello.html              Hello a-Shell app page
+    draw.html               Pen Test app page (Apple Pencil drawing)
     draw.css
     draw.js                 pointer events: pen pressure and tilt
 ```

@@ -1,24 +1,42 @@
 {
-  "name": "a-shell-apps Test Source",
+  "name": "a-Shell App Library",
   "identifier": "com.martinajm03.a-shell-apps.source",
   "apps": [
     {
-      "name": "Hello a-Shell",
-      "bundleIdentifier": "com.martinajm03.a-shell-apps.hello",
+      "name": "Pen Test",
+      "bundleIdentifier": "com.martinajm03.a-shell-apps.pen",
       "developerName": "martinAJM03",
-      "subtitle": "Test build pulled from GitHub",
-      "localizedDescription": "A small test build. The test app pulls this source file and downloads this build from the a-shell-apps repository.",
+      "subtitle": "Draw with Apple Pencil",
+      "localizedDescription": "A small drawing app for Apple Pencil. Pen strokes use pressure for width. The top bar shows the input type, pressure and tilt. It also works with a finger, and has Pen only, Undo and Clear.",
       "tintColor": "#15337F",
       "category": "utility",
+      "command": "pen-test",
+      "page": "draw",
       "versions": [
         {
           "version": "1.0.0",
           "date": "2026-12-28T00:00:00Z",
-          "downloadURL": "https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/ashelltest/demo.txt",
-          "size": 239,
-          "sha256": "74722eabd2948b904ddb42f905d3b3c36edfab519006e2e5a5c6c51b5dc4ebd9",
-          "minOSVersion": "17.4",
-          "localizedDescription": "First test build."
+          "downloadURL": "https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/apps/pen/install.sh",
+          "localizedDescription": "First release."
+        }
+      ]
+    },
+    {
+      "name": "Hello a-Shell",
+      "bundleIdentifier": "com.martinajm03.a-shell-apps.hello",
+      "developerName": "martinAJM03",
+      "subtitle": "A sample app",
+      "localizedDescription": "A small sample app. It says hello from the App Library.",
+      "tintColor": "#1f7a3d",
+      "category": "utility",
+      "command": "hello-ashell",
+      "page": "hello",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-28T00:00:00Z",
+          "downloadURL": "https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/apps/hello/install.sh",
+          "localizedDescription": "First release."
         }
       ]
     }

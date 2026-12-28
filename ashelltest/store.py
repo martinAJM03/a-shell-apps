@@ -1,8 +1,9 @@
-"""State behind the test page: one task at a time and a small catalog cache.
+"""State behind the App Library page: one task at a time and a catalog cache.
 
 This is the same split BariStore uses: the page polls `snapshot()` and sends
 actions; Python does the slow work on its own thread and updates `task` and
-`result` for the next poll.
+`result` for the next poll. An app counts as installed when its command file
+is in ~/Documents/bin. Installing runs the app's curl install command.
 """
 
 import json
@@ -12,7 +13,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import VERSION, source
+from . import VERSION, installer, source
 
 
 def _live_label(url):
@@ -23,10 +24,14 @@ def _live_label(url):
 
 
 class Store:
-    def __init__(self, source_url, data_dir):
+    def __init__(self, source_url, data_dir, bin_dir=None):
         self.source_url = source_url
         self.data_dir = data_dir
-        self.cache_dir = os.path.join(data_dir, "cache")
+        self.bin_dir = (
+            bin_dir
+            or os.environ.get("ASHELL_TEST_BIN")
+            or os.path.join(os.path.expanduser("~"), "Documents", "bin")
+        )
         self.lock = threading.RLock()
         self.task = None
         self.result = None
@@ -38,11 +43,11 @@ class Store:
             "apps": [],
         }
         try:
-            os.makedirs(self.cache_dir, exist_ok=True)
+            os.makedirs(self.data_dir, exist_ok=True)
         except OSError:
             pass
         self._load_cache()
-        self.log("store: source is %s" % source_url)
+        self.log("library: source is %s" % source_url)
 
     # ------------------------------------------------------------- logs and cache
     def log(self, text):
@@ -98,12 +103,23 @@ class Store:
             self.log("cache: could not save: %s" % e)
 
     # ------------------------------------------------------------- state for the page
+    def _app_view(self, app):
+        item = dict(app)
+        versions = app.get("versions") or []
+        url = versions[0].get("url", "") if versions else ""
+        command = app.get("command") or ""
+        item["install_command"] = installer.install_command(url)
+        item["can_install"] = bool(item["install_command"] and command)
+        item["installed"] = bool(command and os.path.isfile(os.path.join(self.bin_dir, command)))
+        return item
+
     def snapshot(self):
         with self.lock:
+            apps = [self._app_view(app) for app in self.i["apps"]]
             return json.loads(json.dumps({
                 "version": VERSION,
                 "source": self.i["source"],
-                "apps": self.i["apps"],
+                "apps": apps,
                 "catalog_rev": self.catalog_rev,
                 "task": self.task,
                 "result": self.result,
@@ -148,14 +164,18 @@ class Store:
     def start_refresh(self):
         return self._start("Refreshing source", self._refresh_job)
 
-    def start_download(self, key):
+    def start_install(self, key):
         if not isinstance(key, str) or not key:
             return False, "No app was named."
         with self.lock:
-            known = any(app.get("key") == key for app in self.i["apps"])
-        if not known:
+            app = next((a for a in self.i["apps"] if a.get("key") == key), None)
+        if app is None:
             return False, "That app is not in the current source."
-        return self._start("Downloading build", lambda seq: self._download_job(seq, key))
+        versions = app.get("versions") or []
+        command = app.get("command") or ""
+        if not versions or not command or not installer.install_command(versions[0].get("url", "")):
+            return False, "That app has no install command in the source."
+        return self._start("Installing %s" % app["name"], lambda seq: self._install_job(seq, key))
 
     def refresh_now(self):
         """Pull the source without the page, for `ashell-test refresh`."""
@@ -212,57 +232,39 @@ class Store:
             message = "Pulled %d app(s) from %s." % (len(apps), label)
         return {"ok": True, "warning": warning, "title": "Source refreshed", "message": message}
 
-    def _download_job(self, seq, key):
+    def _install_job(self, seq, key):
         with self.lock:
             app = next((a for a in self.i["apps"] if a.get("key") == key), None)
         if app is None:
             raise source.SourceError("That app is not in the current source.")
         versions = app.get("versions") or []
         if not versions:
-            raise source.SourceError("That app has no version to download.")
+            raise source.SourceError("That app has no version to install.")
         v = versions[0]
+        command = app.get("command") or ""
         url = v["url"]
-        label = _live_label(url)
-        self.log("download: %s %s from %s" % (app["name"], v["version"], url))
-        self.step(seq, "Downloading from %s" % label)
-        warning = False
-        note = ""
-        try:
-            info = source.download_version(v, self.cache_dir)
-        except source.SourceError as e:
-            primary = str(e)
-            self.log("download: %s pull failed: %s" % (label, primary))
-            self.step(seq, "Trying the bundled copy")
-            local = source.local_file_for(url)
-            if local is None:
-                raise source.SourceError(
-                    "The build could not be downloaded (%s). No bundled copy is installed for it." % primary
-                ) from e
-            info = source.read_local_build(local, v, self.cache_dir)
-            warning = True
-            note = "%s download failed: %s" % (label, primary)
-            via = "bundled copy"
-        else:
-            via = info["via"]
-            if via == "download":
-                via = label
-        self.log("download: %s %s: %d bytes, via %s" % (app["name"], v["version"], info["bytes"], via))
-        if warning:
-            message = note + ("" if note.endswith(".") else ".") + " Loaded the bundled copy."
-        elif via == "cache":
-            message = "%s %s reused the checked copy in the cache." % (app["name"], v["version"])
-        else:
-            message = "%s %s downloaded from %s." % (app["name"], v["version"], label)
-            if info.get("size_mismatch"):
-                message += " The source says %d bytes." % v["size"]
+        self.log("install: %s %s from %s" % (app["name"], v["version"], url))
+        ok, output, note = installer.install_app(url, step=lambda text: self.step(seq, text))
+        path = os.path.join(self.bin_dir, command)
+        if ok and not os.path.isfile(path):
+            ok = False
+            note = "The install command finished, but %s was not found in Documents/bin." % command
+        self.log("install: %s %s" % (app["name"], "ok" if ok else "failed"))
+        if output:
+            for line in output.splitlines()[-20:]:
+                self.log("install: " + line)
+        if ok:
+            return {
+                "ok": True,
+                "warning": False,
+                "title": "%s installed" % app["name"],
+                "message": "%s %s is installed. Tap Open to use it here." % (app["name"], v["version"]),
+                "output": output,
+            }
         return {
-            "ok": True,
-            "warning": warning,
-            "title": "%s downloaded" % app["name"],
-            "message": message,
-            "preview": info["preview"],
-            "bytes": info["bytes"],
-            "sha256": info["sha256"],
-            "via": via,
-            "verified": info["verified"],
+            "ok": False,
+            "warning": False,
+            "title": "Install failed",
+            "message": note or "The install command failed.",
+            "output": output,
         }
