@@ -139,7 +139,8 @@ Tap **Install** to run that line. Python feeds it to a-Shell's `sh` (the way Bar
 a-Shell commands through subprocess), shows the output, and marks the app installed when its
 command appears in `~/Documents/bin`. Tap **Open** to use the app inside the library. The apps are:
 
-- **Pen Test** (`pen-test`): a drawing page for Apple Pencil. Pen strokes use pressure for width,
+- **Pen Test** (`pen-test`): a drawing page for Apple Pencil with five brushes: **Pen**,
+  **Marker**, **Pencil**, **Highlighter** and **Eraser**. Pen strokes use pressure for width,
   and the top bar shows the input type, pressure and tilt. Turn on **Pen only** to ignore finger
   touches. It cannot use native Pencil features such as double tap or squeeze, because a web
   view does not receive them.

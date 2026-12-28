@@ -70,11 +70,23 @@ body {
 }
 #tools {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--card);
+}
+#brushes {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+#actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .toggle {
   display: inline-flex;
@@ -83,6 +95,7 @@ body {
   margin-right: auto;
   color: var(--muted);
   font-size: 14px;
+  white-space: nowrap;
 }
 .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 #tools button {
@@ -96,8 +109,21 @@ body {
   min-height: 40px;
   padding: 8px 16px;
   cursor: pointer;
+  flex: 0 0 auto;
 }
 #tools button:active { transform: scale(0.97); }
+#tools .brush {
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+#tools .brush[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
 @media (prefers-reduced-motion: reduce) {
   #tools button:active { transform: none; }
 }

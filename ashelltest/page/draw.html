@@ -14,9 +14,18 @@
 </header>
 <canvas id="pad" aria-label="Drawing area"></canvas>
 <footer id="tools">
-  <label class="toggle"><input type="checkbox" id="penOnly"> Pen only</label>
-  <button id="undo" type="button">Undo</button>
-  <button id="clear" type="button">Clear</button>
+  <div id="brushes" role="group" aria-label="Brushes">
+    <button type="button" class="brush" data-brush="pen" aria-pressed="true">Pen</button>
+    <button type="button" class="brush" data-brush="marker" aria-pressed="false">Marker</button>
+    <button type="button" class="brush" data-brush="pencil" aria-pressed="false">Pencil</button>
+    <button type="button" class="brush" data-brush="highlighter" aria-pressed="false">Highlighter</button>
+    <button type="button" class="brush" data-brush="eraser" aria-pressed="false">Eraser</button>
+  </div>
+  <div id="actions">
+    <label class="toggle"><input type="checkbox" id="penOnly"> Pen only</label>
+    <button id="undo" type="button">Undo</button>
+    <button id="clear" type="button">Clear</button>
+  </div>
 </footer>
 <script src="draw.js"></script>
 </body>

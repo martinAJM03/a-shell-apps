@@ -7,17 +7,17 @@
       "bundleIdentifier": "com.martinajm03.a-shell-apps.pen",
       "developerName": "martinAJM03",
       "subtitle": "Draw with Apple Pencil",
-      "localizedDescription": "A small drawing app for Apple Pencil. Pen strokes use pressure for width. The top bar shows the input type, pressure and tilt. It also works with a finger, and has Pen only, Undo and Clear.",
+      "localizedDescription": "A small drawing app for Apple Pencil with five brushes: Pen, Marker, Pencil, Highlighter and Eraser. Pen strokes use pressure for width. The top bar shows the input type, pressure and tilt. It also works with a finger, and has Pen only, Undo and Clear.",
       "tintColor": "#15337F",
       "category": "utility",
       "command": "pen-test",
       "page": "draw",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "date": "2026-12-28T00:00:00Z",
           "downloadURL": "https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/apps/pen/install.sh",
-          "localizedDescription": "First release."
+          "localizedDescription": "Adds Marker, Pencil, Highlighter and Eraser brushes."
         }
       ]
     },
