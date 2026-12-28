@@ -1,6 +1,6 @@
 """a-Shell Test App: a local web page in a-Shell's web view, pulled from GitHub."""
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 REPOSITORY = "martinAJM03/a-shell-apps"
 BRANCH = "main"
 RAW_BASE = "https://raw.githubusercontent.com/%s/%s/" % (REPOSITORY, BRANCH)

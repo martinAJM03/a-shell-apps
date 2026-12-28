@@ -134,6 +134,11 @@ ashell-test refresh
 ashell-test --version
 ```
 
+Tap **Pen test** on the page to open a drawing page for Apple Pencil. It uses browser pointer
+events: pen strokes use pressure for width, and the top bar shows the input type, pressure and
+tilt. Turn on **Pen only** to ignore finger touches. It cannot use native Pencil features such as
+double tap or squeeze, because a web view does not receive them. Tap **Store** to go back.
+
 Options:
 
 ```text
@@ -175,6 +180,9 @@ ashelltest/
     index.html
     style.css
     app.js                  polls /api/state, posts /api/action
+    draw.html               Apple Pencil drawing test page
+    draw.css
+    draw.js                 pointer events: pen pressure and tilt
 ```
 
 The app uses only the Python standard library and targets the Python 3.13 that a-Shell ships. The

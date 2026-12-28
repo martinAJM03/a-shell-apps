@@ -20,6 +20,9 @@ REQUIRED = (
     os.path.join("page", "index.html"),
     os.path.join("page", "style.css"),
     os.path.join("page", "app.js"),
+    os.path.join("page", "draw.html"),
+    os.path.join("page", "draw.css"),
+    os.path.join("page", "draw.js"),
 )
 
 

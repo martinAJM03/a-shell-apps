@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title>Pen test - a-Shell Test App</title>
+<link rel="stylesheet" href="draw.css">
+</head>
+<body>
+<header id="bar">
+  <a class="back" href="./">Store</a>
+  <div id="info" class="info">Draw here with Apple Pencil or a finger.</div>
+</header>
+<canvas id="pad" aria-label="Drawing area"></canvas>
+<footer id="tools">
+  <label class="toggle"><input type="checkbox" id="penOnly"> Pen only</label>
+  <button id="undo" type="button">Undo</button>
+  <button id="clear" type="button">Clear</button>
+</footer>
+<script src="draw.js"></script>
+</body>
+</html>
