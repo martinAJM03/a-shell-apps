@@ -20,24 +20,27 @@ curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/nexst
 nexstore
 ```
 
-It serves a page on `127.0.0.1` under a random key and opens it in a-Shell's web view. It has the NexStore
-features:
+It serves a page on `127.0.0.1` under a random key and opens it in a-Shell's web view. The page copies
+NexStore's iOS layout: grouped lists, app icons, bottom tabs (Sources, Library, Settings), large titles,
+search bars, News cards, expiry pills and sheets. Certificates and Signing Options live under Settings.
+It has the NexStore features:
 
 - **Sources (app repos):** AltSource repositories, including NexStore's own `app-repo.json` by default, the
   Featured recommended repositories, app details with versions, screenshots and permissions, and import codes
   from eSign, KravaSign and MapleSign. An app's IPA is downloaded into the Library.
 - **NexCerts certificates:** the catalog from `https://sideloading.net/api/certificates/list/all`, with
   Signed/Revoked/Expired status (and grouped versions), import of the `.p12`, `.mobileprovision` and password,
-  manual certificate-file add by path or URL, certificate info and entitlements, the Apple status check
-  (`/api/certchecker/checkCert`), the default certificate, and delete. A bundled snapshot is used when the
-  NexCerts API cannot be reached.
+  manual certificate-file add by file picker (or by path or URL), certificate info and entitlements, the Apple
+  status check (`/api/certchecker/checkCert`), the default certificate, and delete. A bundled snapshot is used
+  when the NexCerts API cannot be reached.
 - **Library (installed and signed apps):** imported IPAs and signed apps are tracked in
   `~/Documents/.nexstore/state.json`. **Sign** applies the signing options to the IPA (bundle id, name, version,
   minimum iOS, appearance, file sharing, Game Mode, fullscreen, PPQ protection, tweaks, removed files,
   provisioning profile embedding and more) and records the certificate it was signed with. **Install** exports
   the signed IPA to `~/Documents/NexStore/` and opens a-Shell's `open` share sheet, then marks the app installed.
-  Import works from a local path or a URL.
-- **Signing options:** saved in the Settings tab. **Settings** also shows the source addresses and the About info.
+  **Import** works from the file picker (one or many `.ipa`/`.tipa` files), from a URL, or from a local path.
+- **Signing options:** saved in Settings → Signing Options. **Settings** also has Appearance (theme and tint),
+  Certificates, Folders and About.
 
 The CLI also works without the page:
 

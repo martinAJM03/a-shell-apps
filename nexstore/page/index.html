@@ -4,33 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>NexStore for a-Shell</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>NexStore</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
-  <header class="hero">
-    <div class="eyebrow">NexStore for a-Shell</div>
-    <h1>NexStore</h1>
-    <p class="lede">App repositories, NexCerts certificates and a signing library, inside a-Shell.</p>
-  </header>
-  <div id="status" class="banner" hidden></div>
-  <div id="task-banner" class="banner busy" hidden></div>
-  <nav id="tabs" class="tabs" aria-label="Sections">
-    <button type="button" class="tab" data-tab="sources">Sources</button>
-    <button type="button" class="tab" data-tab="library">Library</button>
-    <button type="button" class="tab" data-tab="certificates">Certificates</button>
-    <button type="button" class="tab" data-tab="settings">Settings</button>
+  <header id="navbar" class="navbar"></header>
+  <div id="banners" class="banners"></div>
+  <main id="content" class="content" aria-live="polite"></main>
+  <nav id="tabbar" class="tabbar" aria-label="Tabs">
+    <button type="button" class="tab" data-tab="sources" aria-label="Sources">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="7.2"/><ellipse cx="12" cy="11" rx="3.2" ry="7.2"/><path d="M5 11h14M12 18v2.2M9 20.2h6"/></svg>
+      <span>Sources</span>
+    </button>
+    <button type="button" class="tab" data-tab="library" aria-label="Library">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>
+      <span>Library</span>
+    </button>
+    <button type="button" class="tab" data-tab="settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.2h3.4l.5 2.1 1.7.9 1.9-1.1 2.4 2.4-1.1 1.9.9 1.7 2.1.5v3.4l-2.1.5-.9 1.7 1.1 1.9-2.4 2.4-1.9-1.1-1.7.9-.5 2.1h-3.4l-.5-2.1-1.7-.9-1.9 1.1-2.4-2.4 1.1-1.9-.9-1.7-2.1-.5v-3.4l2.1-.5.9-1.7-1.1-1.9 2.4-2.4 1.9 1.1 1.7-.9z"/><circle cx="12" cy="12" r="2.7"/></svg>
+      <span>Settings</span>
+    </button>
   </nav>
-  <main id="content" aria-live="polite">
-    <section class="card"><p class="muted">Connecting to the local server…</p></section>
-  </main>
-  <footer>
-    Served by Python on <code>127.0.0.1</code> &middot; Rendered in a-Shell's web view
-  </footer>
 </div>
 <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
 <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="Details"></div>
+<div id="alert-backdrop" class="alert-backdrop" hidden></div>
+<div id="alert" class="ios-alert" hidden role="alertdialog" aria-modal="true"></div>
+<input type="file" id="file-ipa" class="file-input" accept=".ipa,.tipa,application/octet-stream" multiple>
+<input type="file" id="file-p12" class="file-input" accept=".p12">
+<input type="file" id="file-prov" class="file-input" accept=".mobileprovision">
 <script src="app.js"></script>
 </body>
 </html>

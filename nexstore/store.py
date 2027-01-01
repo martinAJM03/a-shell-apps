@@ -434,6 +434,9 @@ class Store:
         if action == "cert_add_urls":
             return self._start("Adding certificate", lambda seq: self._cert_add_urls_job(seq, payload))
 
+        if action == "cert_add_uploads":
+            return self._start("Adding certificate", lambda seq: self._cert_add_uploads_job(seq, payload))
+
         if action == "cert_status":
             cert_uuid = payload.get("uuid") if isinstance(payload.get("uuid"), str) else ""
             return self._start("Checking certificate status", lambda seq: self._cert_status_job(seq, cert_uuid))
@@ -449,6 +452,10 @@ class Store:
         if action == "import_path":
             path = payload.get("path") if isinstance(payload.get("path"), str) else ""
             return self._start("Importing IPA", lambda seq: self._import_path_job(seq, path))
+
+        if action == "import_upload":
+            token = payload.get("token") if isinstance(payload.get("token"), str) else ""
+            return self._start("Importing IPA", lambda seq: self._import_upload_job(seq, token))
 
         if action == "import_url":
             url = payload.get("url") if isinstance(payload.get("url"), str) else ""
@@ -935,6 +942,31 @@ class Store:
         display = nickname.strip() or (record.get("info") or {}).get("Name") or "The certificate"
         return {"ok": True, "warning": False, "title": "Certificate added", "message": "%s is installed." % display}
 
+    def _cert_add_uploads_job(self, seq, payload):
+        p12_token = payload.get("p12_token") if isinstance(payload.get("p12_token"), str) else ""
+        prov_token = payload.get("provision_token") if isinstance(payload.get("provision_token"), str) else ""
+        if not re.match(r"^[a-f0-9]{32}\.p12$", p12_token) or not re.match(r"^[a-f0-9]{32}\.mobileprovision$", prov_token):
+            raise certs.CertError("Choose both certificate files.")
+        p12_path = self._path("tmp", "uploads", p12_token)
+        provision_path = self._path("tmp", "uploads", prov_token)
+        try:
+            if not os.path.isfile(p12_path):
+                raise certs.CertError("The .p12 upload is missing. Choose the file again.")
+            if not os.path.isfile(provision_path):
+                raise certs.CertError("The .mobileprovision upload is missing. Choose the file again.")
+            return self._cert_add_files_job(seq, {
+                "p12_path": p12_path,
+                "provision_path": provision_path,
+                "password": payload.get("password") if isinstance(payload.get("password"), str) else "",
+                "nickname": payload.get("nickname") if isinstance(payload.get("nickname"), str) else "",
+            })
+        finally:
+            for path in (p12_path, provision_path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
     def _cert_add_urls_job(self, seq, payload):
         p12_url = payload.get("p12_url") if isinstance(payload.get("p12_url"), str) else ""
         provision_url = payload.get("provision_url") if isinstance(payload.get("provision_url"), str) else ""
@@ -1074,6 +1106,27 @@ class Store:
             raise ipa.IPAError("The file was not found: %s" % resolved)
         self.step(seq, "Reading the IPA", 20)
         record = self._add_imported_from_file(resolved, "Imported from Files")
+        return {
+            "ok": True,
+            "warning": False,
+            "title": "%s imported" % record["name"],
+            "message": "%s %s is in the Library. Tap Sign to sign it." % (record["name"], record["version"]),
+        }
+
+    def _import_upload_job(self, seq, token):
+        if not re.match(r"^[a-f0-9]{32}\.ipa$", token):
+            raise ipa.IPAError("The uploaded file is not available.")
+        path = self._path("tmp", "uploads", token)
+        if not os.path.isfile(path):
+            raise ipa.IPAError("The uploaded file is not available. Choose the file again.")
+        self.step(seq, "Reading the IPA", 40)
+        try:
+            record = self._add_imported_from_file(path, "Imported from Files")
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
         return {
             "ok": True,
             "warning": False,

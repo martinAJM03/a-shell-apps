@@ -6,19 +6,27 @@ framework and no build step.
 """
 
 import json
+import os
 import pkgutil
 import re
 import threading
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/assets/repositories.png": ("assets/repositories.png", "image/png"),
+    "/assets/unknown.png": ("assets/unknown.png", "image/png"),
+    "/assets/icon.png": ("assets/icon.png", "image/png"),
+    "/assets/cert.png": ("assets/cert.png", "image/png"),
 }
 ICON_PATH = re.compile(r"^/api/icon/([A-Za-z0-9-]{1,64})$")
 ACTION_BODY = 256 << 10
+MAX_UPLOAD = 2 << 30
+UPLOAD_CHUNK = 64 << 10
 
 
 class Server(ThreadingHTTPServer):
@@ -67,6 +75,53 @@ class Handler(BaseHTTPRequestHandler):
         route = "/" + parts.path[len(prefix):]
         return route, urllib.parse.parse_qs(parts.query)
 
+    def _upload(self, query):
+        store = self.server.web.store
+        with store.lock:
+            if store.task is not None:
+                return self._json({"ok": False, "message": "A task is already running."}, 409)
+        kind = (query.get("kind") or ["ipa"])[0]
+        name = (query.get("name") or [""])[0].lower()
+        if kind == "cert":
+            if name.endswith(".p12"):
+                ext = ".p12"
+            elif name.endswith(".mobileprovision"):
+                ext = ".mobileprovision"
+            else:
+                return self._json({"ok": False, "message": "Choose a .p12 or .mobileprovision file."}, 400)
+        elif kind == "ipa":
+            ext = ".ipa"
+        else:
+            return self._json({"ok": False, "message": "Unknown upload kind."}, 400)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json({"ok": False, "message": "Bad upload length."}, 400)
+        if length <= 0:
+            return self._json({"ok": False, "message": "The file is empty."}, 400)
+        if length > MAX_UPLOAD:
+            return self._json({"ok": False, "message": "The file is larger than 2 GB."}, 413)
+        token = uuid.uuid4().hex + ext
+        folder = store._path("tmp", "uploads")
+        path = os.path.join(folder, token)
+        remaining = length
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(path, "wb") as handle:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(UPLOAD_CHUNK, remaining))
+                    if not chunk:
+                        raise OSError("upload ended early")
+                    handle.write(chunk)
+                    remaining -= len(chunk)
+        except OSError:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return self._json({"ok": False, "message": "The file could not be saved."}, 500)
+        return self._json({"ok": True, "token": token})
+
     def _body(self, most):
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -104,7 +159,9 @@ class Handler(BaseHTTPRequestHandler):
         routed = self._route()
         if routed is None:
             return
-        route, _query = routed
+        route, query = routed
+        if route == "/api/upload":
+            return self._upload(query)
         if route != "/api/action":
             return self._send(404, "Not found", "text/plain; charset=utf-8")
         raw = self._body(ACTION_BODY)
