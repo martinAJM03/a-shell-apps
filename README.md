@@ -8,7 +8,60 @@ The App Library for [a-Shell](https://apps.apple.com/app/id1473805438). It copie
 - each app has a curl install command. Tapping Install runs that command in a-Shell's shell.
   When it is installed, its command is in `~/Documents/bin` and Open shows the app in the library.
 
-It is not an App Store installer. It does not sign or install IPAs.
+The App Library is not an App Store installer. It does not sign or install IPAs.
+
+## NexStore for a-Shell
+
+A NexStore clone also lives in this repository. It is a port of
+[NexStore](https://github.com/NexSideloading/NexStore) to a-Shell and installs the same way as BariStore:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/nexstore/install.sh | sh
+nexstore
+```
+
+It serves a page on `127.0.0.1` under a random key and opens it in a-Shell's web view. It has the NexStore
+features:
+
+- **Sources (app repos):** AltSource repositories, including NexStore's own `app-repo.json` by default, the
+  Featured recommended repositories, app details with versions, screenshots and permissions, and import codes
+  from eSign, KravaSign and MapleSign. An app's IPA is downloaded into the Library.
+- **NexCerts certificates:** the catalog from `https://sideloading.net/api/certificates/list/all`, with
+  Signed/Revoked/Expired status (and grouped versions), import of the `.p12`, `.mobileprovision` and password,
+  manual certificate-file add by path or URL, certificate info and entitlements, the Apple status check
+  (`/api/certchecker/checkCert`), the default certificate, and delete. A bundled snapshot is used when the
+  NexCerts API cannot be reached.
+- **Library (installed and signed apps):** imported IPAs and signed apps are tracked in
+  `~/Documents/.nexstore/state.json`. **Sign** applies the signing options to the IPA (bundle id, name, version,
+  minimum iOS, appearance, file sharing, Game Mode, fullscreen, PPQ protection, tweaks, removed files,
+  provisioning profile embedding and more) and records the certificate it was signed with. **Install** exports
+  the signed IPA to `~/Documents/NexStore/` and opens a-Shell's `open` share sheet, then marks the app installed.
+  Import works from a local path or a URL.
+- **Signing options:** saved in the Settings tab. **Settings** also shows the source addresses and the About info.
+
+The CLI also works without the page:
+
+```text
+nexstore                 open NexStore in a-Shell's web view
+nexstore refresh         pull all sources and print the catalog
+nexstore certs           pull the NexCerts catalog and print it
+nexstore sources         print the sources and their apps
+nexstore library         print signed/imported apps and certificates
+nexstore import PATH|URL import an IPA into the Library
+nexstore add-source URL  add an AltSource repository
+nexstore update          install the latest NexStore package
+nexstore --version
+```
+
+Options: `--port PORT`, `--no-browser`, `--tab sources|library|certificates|settings`. Set `NEXSTORE_HOME`
+to use another data folder.
+
+**Signing note:** NexStore uses the Zsign Swift library. a-Shell has no Swift or Zsign, so this port makes
+Zsign's IPA changes in Python and attaches the selected certificate's `.mobileprovision`. If a `zsign` command
+is on PATH, it is called for real code signing. Without it, the signed record, the modified IPA (with the
+profile embedded when possible) and the install tracking work, but the IPA is not cryptographically signed.
+The Install button opens the share sheet or writes to `~/Documents/NexStore/`; installing through
+iTunes/SideStore requires a separate installer.
 
 ## How BariStore works inside a-Shell
 
@@ -119,11 +172,23 @@ repository is private, because GitHub serves raw files from private repositories
 
 ## Install and use
 
-In a-Shell or a-Shell mini:
+In a-Shell or a-Shell mini, this line installs both the App Library and NexStore:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/install.sh | sh
+```
+
+To install only NexStore, use its own line:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/nexstore/install.sh | sh
+```
+
+Then open the App Library or NexStore:
+
+```sh
 app-library
+nexstore
 ```
 
 `ashell-test` runs the same App Library. The page opens in a-Shell's web view and pulls the app
@@ -185,10 +250,31 @@ python3 -m ashelltest.main --source http://127.0.0.1:8000/ashelltest/source.json
 ## Repository layout
 
 ```text
-install.sh                  one-line installer (same flow as BariStore's)
+install.sh                  one-line installer (same flow as BariStore's); installs
+                            the App Library and NexStore
 apps/
   pen/install.sh            install script for Pen Test (APP_LIBRARY_APP=pen)
   hello/install.sh          install script for Hello a-Shell (APP_LIBRARY_APP=hello)
+nexstore/                   NexStore clone for a-Shell (command: nexstore)
+  install.sh                direct install line; sets NEXSTORE_ONLY=1
+  __init__.py               version, repository, NexCerts addresses, recommended sources
+  command.py                copied to ~/Documents/bin/nexstore
+  main.py                   command line, local server, internalbrowser
+  web.py                    localhost server, random key, state/action/icon routes
+  store.py                  state, one task at a time, sources/certs/library/signing jobs
+  net.py                    HTTPS helpers with size limits
+  sources.py                AltSource fetch/parse and eSign/KravaSign/MapleSign codes
+  certs.py                  NexCerts catalog, downloads, profile/p12 parsing, status
+  ipa.py                    IPA inspect/download, Info.plist changes, signing/repacking
+  options.py                signing options (same fields as NexStore's Options)
+  esign_key.py              eSign source XOR key from AltSourceKit
+  default_source.json       bundled copy of NexStore's app-repo.json
+  nexcerts_fallback.json    bundled NexCerts snapshot for offline fallback
+  validate.py               install-time check: required files, every .py compiles
+  page/
+    index.html              NexStore page
+    style.css
+    app.js                  polls /api/state, posts /api/action
 ashelltest/
   __init__.py               version and GitHub addresses
   command.py                copied to ~/Documents/bin/ashell-test, app-library,
