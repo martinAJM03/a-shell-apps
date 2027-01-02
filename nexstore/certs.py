@@ -359,7 +359,9 @@ def decode_p12(data, password):
         return {"available": False}
     try:
         obj = pkcs12.load_pkcs12(data, (password or "").encode("utf-8"))
-        certificate = obj.cert
+        certificate = getattr(obj.cert, "certificate", obj.cert)
+        if certificate is None:
+            return {"available": True, "error": "The .p12 holds no certificate."}
     except ValueError as e:
         raise CertError("The certificate password is wrong.") from e
     except Exception as e:  # noqa: BLE001

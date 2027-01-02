@@ -20,9 +20,12 @@ curl -fsSL https://raw.githubusercontent.com/martinAJM03/a-shell-apps/main/nexst
 nexstore
 ```
 
-It serves a page on `127.0.0.1` under a random key and opens it in a-Shell's web view. The page copies
-NexStore's iOS layout: grouped lists, app icons, bottom tabs (Sources, Library, Settings), large titles,
-search bars, News cards, expiry pills and sheets. Certificates and Signing Options live under Settings.
+It serves a page on `127.0.0.1` under a random key and shows it full screen in its own web view over a-Shell
+(the BariStore bridge: no a-Shell navigator bar, layout above the keyboard). Where that cannot be done it falls
+back to a-Shell's web view with the navigator bar hidden. The page uses BariStore's UI style (grouped cards
+with a hairline and no shadow, floating pill tab bar, large titles, navy accent) with NexStore's layout:
+grouped lists, app icons, bottom tabs (Sources, Library, Settings), search bars, News cards, expiry pills and
+sheets. Certificates, Signing Options and Logs live under Settings.
 It has the NexStore features:
 
 - **Sources (app repos):** AltSource repositories, including NexStore's own `app-repo.json` by default, the
@@ -36,11 +39,16 @@ It has the NexStore features:
 - **Library (installed and signed apps):** imported IPAs and signed apps are tracked in
   `~/Documents/.nexstore/state.json`. **Sign** applies the signing options to the IPA (bundle id, name, version,
   minimum iOS, appearance, file sharing, Game Mode, fullscreen, PPQ protection, tweaks, removed files,
-  provisioning profile embedding and more) and records the certificate it was signed with. **Install** exports
-  the signed IPA to `~/Documents/NexStore/` and opens a-Shell's `open` share sheet, then marks the app installed.
-  **Import** works from the file picker (one or many `.ipa`/`.tipa` files), from a URL, or from a local path.
+  provisioning profile embedding and more), code-signs every bundle in Python with the selected certificate
+  (CodeDirectory, entitlements, CMS signature, CodeResources, embedded profile) and records the certificate it
+  was signed with. **Install** exports the signed IPA to `~/Documents/NexStore/` and opens a-Shell's `open` share
+  sheet, then marks the app installed. **Import** works from the file picker (one or many `.ipa`/`.tipa` files),
+  from a URL, or from a local path.
 - **Signing options:** saved in Settings → Signing Options. **Settings** also has Appearance (theme and tint),
-  Certificates, Folders and About.
+  Certificates, Folders, Logs and About. **Logs** shows what the app is doing (every task step, signing result
+  and error); the same lines are in `~/Documents/.nexstore/nexstore.log` and `nexstore log` prints them.
+- **Full screen:** `bridge.py` (ported from BariStore) presents its own WKWebView over a-Shell's root controller,
+  so the page fills the screen on iPhone and iPad. Settings → Quit NexStore closes it and returns to the terminal.
 
 The CLI also works without the page:
 
@@ -52,6 +60,7 @@ nexstore sources         print the sources and their apps
 nexstore library         print signed/imported apps and certificates
 nexstore import PATH|URL import an IPA into the Library
 nexstore add-source URL  add an AltSource repository
+nexstore log             print the log (also saved in ~/Documents/.nexstore/nexstore.log)
 nexstore update          install the latest NexStore package
 nexstore --version
 ```
@@ -59,11 +68,12 @@ nexstore --version
 Options: `--port PORT`, `--no-browser`, `--tab sources|library|certificates|settings`. Set `NEXSTORE_HOME`
 to use another data folder.
 
-**Signing note:** NexStore uses the Zsign Swift library. a-Shell has no Swift or Zsign, so this port makes
-Zsign's IPA changes in Python and attaches the selected certificate's `.mobileprovision`. If a `zsign` command
-is on PATH, it is called for real code signing. Without it, the signed record, the modified IPA (with the
-profile embedded when possible) and the install tracking work, but the IPA is not cryptographically signed.
-The Install button opens the share sheet or writes to `~/Documents/NexStore/`; installing through
+**Signing note:** NexStore uses the Zsign Swift library. a-Shell has no Swift, so this port signs in Python
+with the code signer from BariStore (`nexstore/sign/`, MIT; see `nexstore/THIRD_PARTY_NOTICES.md`). It needs
+the `cryptography` package that a-Shell's Python ships. **Sign** applies the signing options, then signs every
+app, extension and dylib with the selected `.p12` and `.mobileprovision` (Mach-O code signature, entitlements,
+Apple certificate chain, `CodeResources`, embedded profile) and writes a signed IPA. **Only Modify** skips code
+signing. The Install button opens the share sheet or writes to `~/Documents/NexStore/`; installing through
 iTunes/SideStore requires a separate installer.
 
 ## How BariStore works inside a-Shell
@@ -262,13 +272,19 @@ nexstore/                   NexStore clone for a-Shell (command: nexstore)
   install.sh                direct install line; sets NEXSTORE_ONLY=1
   __init__.py               version, repository, NexCerts addresses, recommended sources
   command.py                copied to ~/Documents/bin/nexstore
-  main.py                   command line, local server, internalbrowser
-  web.py                    localhost server, random key, state/action/icon routes
-  store.py                  state, one task at a time, sources/certs/library/signing jobs
+  main.py                   command line, local server, full-screen bridge, fallback internalbrowser
+  web.py                    localhost server, random key, state/action/icon/upload/bridge routes
+  bridge.py                 full-screen own WKWebView over a-Shell (from BariStore, MIT)
+  ashell.py                 a-Shell check
+  store.py                  state, one task at a time, logs, sources/certs/library/signing jobs
   net.py                    HTTPS helpers with size limits
   sources.py                AltSource fetch/parse and eSign/KravaSign/MapleSign codes
   certs.py                  NexCerts catalog, downloads, profile/p12 parsing, status
   ipa.py                    IPA inspect/download, Info.plist changes, signing/repacking
+  sign/                     Mach-O/bundle code signer, PKCS#12 and zip writer (from BariStore, MIT)
+  crypto.py, der.py         cryptography and DER helpers for the signer (from BariStore, MIT)
+  certs/                    Apple intermediate and root certificates for the signing chain
+  THIRD_PARTY_NOTICES.md    BariStore MIT notice
   options.py                signing options (same fields as NexStore's Options)
   esign_key.py              eSign source XOR key from AltSourceKit
   default_source.json       bundled copy of NexStore's app-repo.json

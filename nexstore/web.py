@@ -10,9 +10,12 @@ import os
 import pkgutil
 import re
 import threading
+import time
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import bridge as bridge_mod
 
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -144,9 +147,17 @@ class Handler(BaseHTTPRequestHandler):
             data = pkgutil.get_data(__package__, "page/" + name)
             if data is None:
                 return self._send(404, "Not found", "text/plain; charset=utf-8")
+            if route == "/":
+                self.server.web.bridge.start(self.server.web.url())
             return self._send(200, data, kind)
         if route == "/api/state":
-            return self._json(store.snapshot())
+            snap = store.snapshot()
+            bridge = self.server.web.bridge
+            snap["bridge"] = bridge.state()
+            bridge_lines = bridge_mod.recent()
+            if bridge_lines:
+                snap["logs"] = (snap.get("logs") or []) + bridge_lines[-50:]
+            return self._json(snap)
         match = ICON_PATH.match(route)
         if match:
             data = store.icon_bytes(match.group(1))
@@ -174,11 +185,41 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(request, dict):
             return self._json({"ok": False, "message": "The request must be a JSON object."}, 400)
         store = self.server.web.store
-        ok, message = store.start_action(request.get("action"), request)
+        web = self.server.web
+        action = request.get("action")
+        if action in ("fit", "bridge_bar", "history", "bridge_theme", "bridge_reload", "quit"):
+            return self._bridge_action(action, request)
+        ok, message = store.start_action(action, request)
         if not ok:
             code = 409 if "already running" in (message or "") else 400
             return self._json({"ok": False, "message": message}, code)
         return self._json({"ok": True})
+
+    def _bridge_action(self, action, request):
+        web = self.server.web
+        bridge = web.bridge
+        if action == "fit":
+            fitted = bridge.fit(request.get("typing") is True)
+            return self._json({"ok": True, "fitted": "fitted" if fitted else ""})
+        if action == "bridge_bar":
+            hidden = bridge.hide_nav()
+            return self._json({"ok": True, "hidden": "hidden" if hidden else ""})
+        if action == "history":
+            bridge.start(web.url())
+            cleared = bridge.clear_history()
+            return self._json({"ok": True, "bridge": bridge.state(), "cleared": cleared})
+        if action == "bridge_theme":
+            bridge.look(request.get("theme") if isinstance(request.get("theme"), str) else "system")
+            return self._json({"ok": True})
+        if action == "bridge_reload":
+            return self._json({"ok": True, "reloaded": bridge.reload()})
+        if action == "quit":
+            quit_cb = web.on_quit
+            if callable(quit_cb):
+                timer = threading.Timer(0.2, quit_cb)
+                timer.daemon = True
+                timer.start()
+            return self._json({"ok": True})
 
     def do_HEAD(self):
         self.send_response(405)
@@ -189,10 +230,12 @@ class Handler(BaseHTTPRequestHandler):
 class Web:
     """The page's server at 127.0.0.1:`port` (0 picks a free port), under `key`."""
 
-    def __init__(self, store, key, port=0):
+    def __init__(self, store, key, port=0, bridge=None, on_quit=None):
         self.store = store
         self.key = key
         self.port = port
+        self.bridge = bridge if bridge is not None else bridge_mod.Bridge(None)
+        self.on_quit = on_quit
         self.server = None
         self.thread = None
 

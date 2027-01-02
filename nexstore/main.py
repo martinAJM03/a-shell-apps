@@ -23,6 +23,7 @@ import sys
 import threading
 
 from . import INSTALL_URL, VERSION
+from . import bridge as bridge_mod
 from . import certs, ipa, net, sources
 from .store import Store
 from .web import Web
@@ -198,9 +199,22 @@ def update_only():
     return proc.returncode
 
 
+def _print_all_logs(store, bridge=None):
+    store.print_logs()
+    if bridge is not None:
+        lines = bridge_mod.recent()
+        if lines:
+            say("")
+            say("Bridge (full screen):")
+            for line in lines[-100:]:
+                say(line)
+
+
 def serve(port, no_browser, tab):
     store = _load_store()
-    web = Web(store, secrets.token_hex(16), port=port)
+    quit_flag = threading.Event()
+    bridge = bridge_mod.Bridge.make()
+    web = Web(store, secrets.token_hex(16), port=port, bridge=bridge, on_quit=quit_flag.set)
     try:
         web.start()
     except OSError as e:
@@ -214,8 +228,19 @@ def serve(port, no_browser, tab):
     say()
     say("Data: %s" % store.data_dir)
     say("Sources: %s" % ", ".join(s.get("name", s.get("url", "")) for s in store.state["sources"]))
-    shown = False if no_browser else show_page(url)
-    if shown:
+    shown = False
+    own_view = False
+    if not no_browser:
+        own_view = bridge.present(url, bridge_mod.context(), "system")
+        if own_view:
+            shown = True
+            store.log("bridge: page opened full screen")
+        else:
+            shown = show_page(url)
+    if own_view:
+        say("NexStore runs full screen.")
+        say("Type quit to close it, log for its log.")
+    elif shown:
         say("NexStore runs in this window.")
         say("Type quit to close it, log for its log.")
     else:
@@ -241,7 +266,7 @@ def serve(port, no_browser, tab):
 
     threading.Thread(target=read_lines, daemon=True, name="stdin").start()
     try:
-        while True:
+        while not quit_flag.is_set():
             try:
                 line = lines.get(timeout=0.25)
             except queue.Empty:
@@ -249,13 +274,14 @@ def serve(port, no_browser, tab):
             if line == "quit":
                 break
             if line == "log":
-                store.print_logs()
+                _print_all_logs(store, bridge)
             elif line:
                 say("Type quit to close it, log for its log.")
     except KeyboardInterrupt:
         pass
     finally:
         web.stop()
+        bridge.stop(to_terminal=True)
     store.log("quit")
     say("NexStore closed. Type nexstore to open it again.")
     return 0
@@ -272,7 +298,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "command", nargs="?",
-        choices=["refresh", "certs", "sources", "library", "import", "add-source", "update"],
+        choices=["refresh", "certs", "sources", "library", "import", "add-source", "update", "log"],
         help="run without the page",
     )
     parser.add_argument("value", nargs="?", default="", help="path or URL for import; URL for add-source")
@@ -300,6 +326,9 @@ def main(argv=None):
         return add_source_only(args.value)
     if args.command == "update":
         return update_only()
+    if args.command == "log":
+        _print_all_logs(_load_store(), None)
+        return 0
     if args.port < 0 or args.port > 65535:
         say("The port must be from 0 to 65535.")
         return 1

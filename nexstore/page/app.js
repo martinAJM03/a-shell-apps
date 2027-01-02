@@ -147,6 +147,7 @@ function viaLabel(via) {
   return via || "not pulled";
 }
 function signerLabel(signer) {
+  if (signer === "signed") return "signed";
   if (signer === "zsign") return "zsign";
   if (signer === "prepared") return "profile attached";
   if (signer === "modify") return "modified only";
@@ -338,6 +339,7 @@ function navSpec() {
       return { back: "Settings", large: "Signing Options", scrolled: "Signing Options", right: navTextButton("save-options", "Save", null, true) };
     }
     if (page === "appearance") return { back: "Settings", large: "Appearance", scrolled: "Appearance" };
+    if (page === "logs") return { back: "Settings", large: "Logs", scrolled: "Logs", right: navTextButton("copy-logs", "Copy", null, true) };
     if (page === "about") return { back: "Settings", large: "About", scrolled: "About" };
     if (page === "reset") return { back: "Settings", large: "Reset", scrolled: "Reset" };
   }
@@ -376,11 +378,17 @@ function renderHeader(force) {
 }
 function renderTabs() {
   const nodes = document.querySelectorAll("#tabbar .tab");
+  let activeIndex = 0;
+  let index = 0;
   for (const button of nodes) {
     const active = button.dataset.tab === tab;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
+    if (active) activeIndex = index;
+    index += 1;
   }
+  const lens = $("tab-lens");
+  if (lens && lens.style) lens.style.transform = "translateX(" + (activeIndex * 100) + "%)";
 }
 
 function bannersHTML() {
@@ -725,7 +733,7 @@ function optionsFormHTML(prefix, o) {
     cellSelect(prefix, "inject_path", "Inject Path", o.inject_path || "@executable_path", injectPath, "folder") +
     cellSelect(prefix, "inject_folder", "Inject Folder", o.inject_folder || "/Frameworks/", injectFolder, "folder") +
     cellToggle(prefix, "inject_into_extensions", "Inject into Extensions", !!o.inject_into_extensions, "box")
-  ) + formFooter("Files are copied into the app. Dylibs from a .deb are unpacked. Load-command changes need zsign.");
+  ) + formFooter("Files are copied into the app. Dylibs from a .deb are unpacked. Load-command changes are not applied in a-Shell.");
   html += formHeader("Replacements") + group(
     cellTextarea(prefix, "display_names", "Display Names", o.display_names && typeof o.display_names === "object" ? Object.keys(o.display_names).map((k) => k + "=" + o.display_names[k]).join("\n") : "", "Old Name=New Name", 2) +
     cellTextarea(prefix, "identifiers", "Identifiers", o.identifiers && typeof o.identifiers === "object" ? Object.keys(o.identifiers).map((k) => k + "=" + o.identifiers[k]).join("\n") : "", "com.old.app=com.new.app", 2)
@@ -762,8 +770,9 @@ function settingsHomeHTML() {
   certInner += cellLink({ action: "open-page", attrs: { page: "certificates" }, title: "Certificates", iconName: "seal" });
   html += group(certInner) + formFooter("Add and manage certificates used for signing applications.");
   html += formHeader("Options") + group(
-    cellLink({ action: "open-page", attrs: { page: "signingOptions" }, title: "Signing Options", iconName: "signature" })
-  ) + formFooter("Configure custom modifications to apps and the way signing works.");
+    cellLink({ action: "open-page", attrs: { page: "signingOptions" }, title: "Signing Options", iconName: "signature" }) +
+    cellLink({ action: "open-page", attrs: { page: "logs" }, title: "Logs", iconName: "doc-gear" })
+  ) + formFooter("Configure custom modifications to apps and the way signing works. Logs shows what the app is doing.");
   const dataDir = (state.export_dir || "").replace(/NexStore$/, ".nexstore");
   html += formHeader("Folders") + group(
     '<button type="button" class="cell icon-cell tappable" data-action="copy-text" data-text="' + esc(dataDir) + '"><span class="cell-icon-box">' + icon("folder") + '</span><div class="cell-body"><div class="cell-title">Data Folder</div><div class="cell-subtitle mono">' + esc(dataDir) + "</div></div></button>" +
@@ -771,7 +780,9 @@ function settingsHomeHTML() {
   ) + formFooter("All of the apps files are contained in the documents directory. Tap a folder path to copy it.");
   html += '<div style="height:20px"></div>' + group(cellLink({
     action: "open-page", attrs: { page: "reset" }, title: "Reset", iconName: "trash", iconClass: "red",
-  })) + formFooter("Reset the applications sources, certificates, apps, and general contents.");
+  }) + cellLink({
+    action: "quit-app", title: "Quit NexStore", iconName: "xmark", iconClass: "red", chevron: false,
+  })) + formFooter("Reset the applications sources, certificates, apps, and general contents. Quit closes the page and returns to a-Shell.");
   return html;
 }
 
@@ -794,7 +805,20 @@ function aboutPageHTML() {
       '<div class="cell noicon"><div class="cell-body"><div class="cell-title">NexStore for a-Shell</div><div class="cell-subtitle line2">AltSource repositories, NexCerts certificates and a signing library.</div></div></div>' +
       '<div class="cell noicon"><div class="cell-body"><div class="cell-title">Repository</div><div class="cell-subtitle mono">github.com/martinAJM03/a-shell-apps</div></div></div>' +
       '<div class="cell noicon"><div class="cell-body"><div class="cell-title">Credits</div><div class="cell-subtitle line2">NexStore by NovaDev404 and contributors.</div></div></div>'
-    ) + formFooter("Install exports the signed IPA to the export folder and opens the share sheet in a-Shell. Real code signing needs a zsign command on PATH.");
+    ) + formFooter("Install exports the signed IPA to the export folder and opens the share sheet in a-Shell. Signing runs on this device with the selected certificate: code signature, entitlements and provisioning profile.");
+}
+
+function logsPageHTML() {
+  const lines = (state && state.logs) || [];
+  const body = lines.length ? lines.join("\n") : "No log lines yet.";
+  let html = formHeader("Recent Logs") +
+    '<div class="group"><pre class="logs-text" id="logs-text">' + esc(body) + "</pre></div>" +
+    '<div style="height:16px"></div>' + group(
+      '<button type="button" class="cell icon-cell tappable" data-action="copy-logs"><span class="cell-icon-box">' + icon("copy") + '</span><div class="cell-body"><div class="cell-title">Copy Logs</div><div class="cell-subtitle">Copy every line to send to the developer</div></div></button>' +
+      '<button type="button" class="cell icon-cell tappable" data-action="refresh-logs"><span class="cell-icon-box">' + icon("refresh") + '</span><div class="cell-body"><div class="cell-title">Refresh</div><div class="cell-subtitle">Pull the latest lines</div></div></button>'
+    );
+  html += formFooter("Logs are also saved in Documents/.nexstore/nexstore.log. In a-Shell, type nexstore log to print them.");
+  return html;
 }
 
 function resetPageHTML() {
@@ -811,6 +835,7 @@ function contentSig() {
     tab, JSON.stringify(sourceStack), JSON.stringify(settingsStack),
     libQuery, sourceQuery, Array.from(expandedGroups).sort().join(","),
     theme, tint, state ? state.rev : -1, state && state.task ? state.task.id : 0,
+    settingsPage() === "logs" && state ? state.log_rev : -1,
   ].join("|");
 }
 
@@ -831,6 +856,7 @@ function renderContent() {
     else if (page === "certificates") html = certificatesHTML();
     else if (page === "signingOptions") html = signingOptionsPageHTML();
     else if (page === "appearance") html = appearancePageHTML();
+    else if (page === "logs") html = logsPageHTML();
     else if (page === "about") html = aboutPageHTML();
     else if (page === "reset") html = resetPageHTML();
   }
@@ -1707,10 +1733,32 @@ document.addEventListener("click", async (event) => {
     return;
   }
   if (action === "copy-text") { copyText(ds.text || ""); setNotice("Copied to clipboard."); renderBanners(); return; }
+  if (action === "copy-logs") {
+    const lines = (state && state.logs) || [];
+    copyText(lines.join("\n"));
+    closeSheet();
+    setNotice(lines.length ? "Logs copied to clipboard." : "No logs to copy yet.");
+    renderBanners();
+    return;
+  }
+  if (action === "refresh-logs") {
+    await pollNow();
+    contentRenderedSig = "";
+    render(true);
+    return;
+  }
+  if (action === "quit-app") {
+    confirmAlert("Quit NexStore?", "The page closes and a-Shell's terminal comes back.", "Quit", async () => {
+      closeSheet();
+      await bridgeCall("quit", {});
+    });
+    return;
+  }
   if (action === "set-theme") {
     theme = ds.value || "system";
     try { localStorage.setItem("nexstore.theme", theme); } catch (e) {}
     applyTheme();
+    bridgeCall("bridge_theme", { theme: theme });
     contentRenderedSig = "";
     render();
     return;
@@ -1872,6 +1920,20 @@ async function pollNow() {
   }
 }
 
+// Full screen view: asks the bridge for the own view's size and theme.
+function bridgeCall(action, extra) {
+  try {
+    return api("api/action", Object.assign({ action: action }, extra || {})).catch(() => null);
+  } catch (e) { return Promise.resolve(null); }
+}
+
+function bridgeSetup() {
+  bridgeCall("bridge_theme", { theme: theme });
+  bridgeCall("fit", { typing: false });
+  bridgeCall("bridge_bar", {});
+  bridgeCall("history", {});
+}
+
 async function loop() {
   await pollNow();
   setTimeout(loop, 1000);
@@ -1880,3 +1942,24 @@ async function loop() {
 applyTheme();
 render();
 loop();
+bridgeSetup();
+
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("resize", () => { bridgeCall("bridge_bar", {}); }, { passive: true });
+}
+document.addEventListener("focusin", (event) => {
+  const el = event.target;
+  const tag = el && el.tagName ? el.tagName.toLowerCase() : "";
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    if (document.body && document.body.classList) document.body.classList.add("typing");
+    bridgeCall("fit", { typing: true });
+  }
+});
+document.addEventListener("focusout", (event) => {
+  const el = event.target;
+  const tag = el && el.tagName ? el.tagName.toLowerCase() : "";
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    if (document.body && document.body.classList) document.body.classList.remove("typing");
+    bridgeCall("fit", { typing: false });
+  }
+});

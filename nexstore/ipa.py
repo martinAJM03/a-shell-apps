@@ -2,11 +2,12 @@
 
 This is the a-Shell port of NexStore's AppFileHandler, SigningHandler and
 ZsignHandler.  Zsign is a Swift library inside NexStore, so this module does
-the same IPA changes in Python (Info.plist edits, provisioning profile
-embedding, tweak copying, repacking).  If a `zsign` command is installed on
-PATH it is used for real code signing; otherwise the result is a modified IPA
-with the certificate's provisioning profile attached, and the Library records
-it as signed.
+the IPA changes in Python (Info.plist edits, tweak copying, repacking) and
+signs the app with the certificate's .p12 and .mobileprovision.
+
+The code signer in `nexstore/sign/` is ported from BariStore (MIT), which
+writes Mach-O code signatures, seals CodeResources, embeds the profile and
+packs the signed IPA on the device.
 """
 
 import glob
@@ -17,7 +18,6 @@ import random
 import re
 import shutil
 import string
-import subprocess
 import tarfile
 import tempfile
 import time
@@ -447,8 +447,149 @@ def _inject_tweaks(app_dir, options, notes):
     return injected
 
 
+def _cert_chain(leaf_info):
+    """The leaf's Apple intermediate and root from the bundled Apple CAs."""
+    from . import der
+    folder = os.path.join(PACKAGE_DIR, "certs")
+    intermediates = ("AppleWWDRCAG3.cer", "AppleWWDRCAG4.cer", "AppleWWDRCAG5.cer", "AppleWWDRCAG6.cer",
+                     "AppleWWDRCAG2.cer")
+    roots = ("AppleRootCA.cer", "AppleRootCAG3.cer")
+
+    def read(name):
+        try:
+            with open(os.path.join(folder, name), "rb") as handle:
+                return handle.read()
+        except OSError:
+            return b""
+
+    for name in intermediates:
+        cert = read(name)
+        if not cert:
+            continue
+        try:
+            info = der.cert_info(cert)
+        except ValueError:
+            continue
+        if info.subject != leaf_info.issuer:
+            continue
+        chain = [cert]
+        for root_name in roots:
+            root = read(root_name)
+            if not root:
+                continue
+            try:
+                if der.cert_info(root).subject == info.issuer:
+                    chain.append(root)
+                    break
+            except ValueError:
+                continue
+        return chain
+    return []
+
+
+def _sign_modified(modified, dest_ipa, cert, options, notes, say):
+    """Code-signs the modified IPA with the certificate and embeds the profile."""
+    try:
+        from . import der
+        from .sign import bundle, codesign, p12
+    except ImportError as e:
+        raise IPAError("The cryptography package is missing, so the app could not be signed (%s)." % e) from e
+    if cert is None:
+        raise IPAError("No certificate was specified.")
+    p12_path = cert.get("p12_path") or ""
+    provision_path = cert.get("provision_path") or ""
+    try:
+        with open(p12_path, "rb") as handle:
+            p12_data = handle.read()
+    except OSError as e:
+        raise IPAError("The certificate's .p12 file could not be read (%s)." % e) from e
+    try:
+        with open(provision_path, "rb") as handle:
+            profile_data = handle.read()
+    except OSError as e:
+        raise IPAError("The provisioning profile could not be read (%s)." % e) from e
+    say("Reading the certificate")
+    try:
+        leaf, key = p12.open_p12(p12_data, cert.get("password") or "")
+    except p12.P12Error as e:
+        raise IPAError("The certificate could not be opened: %s" % e) from e
+    try:
+        plist = bundle.profile_plist(profile_data)
+    except bundle.BundleError as e:
+        raise IPAError("The provisioning profile could not be read (%s)." % e) from e
+    entitlements = plist.get("Entitlements") if isinstance(plist.get("Entitlements"), dict) else {}
+    teams = plist.get("TeamIdentifier")
+    team = teams[0] if isinstance(teams, list) and teams and isinstance(teams[0], str) else ""
+    if not team:
+        raise IPAError("The provisioning profile names no team.")
+    try:
+        leaf_info = der.cert_info(leaf)
+        common_name = der.name_value(leaf_info.subject, "2.5.4.3") or "certificate"
+    except ValueError as e:
+        raise IPAError("The certificate could not be read (%s)." % e) from e
+    app_identifier = entitlements.get("application-identifier")
+    prefix = team + "."
+    profile_app_id = app_identifier[len(prefix):] if isinstance(app_identifier, str) and app_identifier.startswith(prefix) else "*"
+    one_app = bool(profile_app_id) and not profile_app_id.endswith("*")
+    chain = _cert_chain(leaf_info)
+    if not chain:
+        notes.append("The certificate's issuer is not a bundled Apple CA; signed without a chain.")
+    reading = [False]
+
+    def on_read(done, total):
+        if not reading[0]:
+            reading[0] = True
+            say("Reading the IPA for signing")
+
+    try:
+        ipa = bundle.Ipa(modified, progress=on_read)
+        bundles = ipa.bundles()
+        main = ipa.main_app()
+    except bundle.BundleError as e:
+        raise IPAError("The IPA could not be prepared for signing (%s)." % e) from e
+    plan_bundles = {}
+    for b in bundles:
+        if b.kind == bundle.FRAMEWORK:
+            continue
+        app_id = profile_app_id if one_app else b.id
+        if not app_id:
+            raise IPAError("The app has no bundle identifier to sign with.")
+        ents = dict(entitlements)
+        ents["application-identifier"] = "%s.%s" % (team, app_id)
+        ents["com.apple.developer.team-identifier"] = team
+        profile = b"" if options.get("remove_provisioning") else profile_data
+        plan_bundles[b.dir] = bundle.Signing(b.id, profile, ents)
+    identity = codesign.Identity(leaf, chain, key, team, common_name)
+    plan = bundle.Plan(identity, plan_bundles, {}, [])
+    signed_out = os.path.join(os.path.dirname(modified), "signed.ipa")
+    note = "Signed with %s" % common_name
+    if one_app:
+        note += " (App ID %s)" % profile_app_id
+    notes.append(note + ".")
+    last_say = [""]
+
+    def on_sign(done, total):
+        text = "Signing %d of %d" % (done, total)
+        if text != last_say[0]:
+            last_say[0] = text
+            say(text)
+
+    try:
+        packing = bundle.sign(ipa, plan, signed_out, progress=on_sign)
+        say("Packing the signed IPA")
+        ipa.write(packing)
+    except (bundle.BundleError, codesign.SignError, OSError, ValueError) as e:
+        raise IPAError("The app could not be signed (%s)." % e) from e
+    say("Saving the signed IPA")
+    os.makedirs(os.path.dirname(dest_ipa) or ".", exist_ok=True)
+    try:
+        shutil.copyfile(signed_out, dest_ipa)
+    except OSError as e:
+        raise IPAError("The signed IPA could not be saved (%s)." % e) from e
+
+
 def sign_package(source_ipa, dest_ipa, cert, options, step=None, tmp_parent=None):
-    """Modify (and sign, when zsign is on PATH) an IPA. Returns (meta, icon)."""
+    """Modify and code-sign an IPA. Returns (meta, icon)."""
     notes = []
 
     def say(text):
@@ -486,6 +627,10 @@ def sign_package(source_ipa, dest_ipa, cert, options, step=None, tmp_parent=None
             raise IPAError("The app's Info.plist could not be read.") from e
         if not isinstance(info, dict):
             raise IPAError("The app's Info.plist could not be read.")
+        if not _text(info.get("CFBundleExecutable")):
+            candidate = apps[0][:-4]
+            if os.path.isfile(os.path.join(app_dir, candidate)):
+                info["CFBundleExecutable"] = candidate
 
         say("Modifying the app")
         old_id, new_id = _apply_info(app_dir, info, options, cert, notes)
@@ -518,63 +663,30 @@ def sign_package(source_ipa, dest_ipa, cert, options, step=None, tmp_parent=None
                 if copied:
                     notes.append("Tweaks also copied into app extensions.")
         if options.get("disinjection_files"):
-            notes.append("Dis-injection list recorded; removing Mach-O load paths needs zsign.")
+            notes.append("Dis-injection list recorded; removing Mach-O load paths is not supported in a-Shell.")
         signing_option = options.get("signing_option") or "default"
         if options.get("remove_provisioning"):
-            embedded = os.path.join(app_dir, "embedded.mobileprovision")
-            if os.path.exists(embedded):
-                try:
-                    os.remove(embedded)
-                except OSError:
-                    pass
+            for base, _dirs, files in os.walk(payload):
+                for name in files:
+                    if name == "embedded.mobileprovision":
+                        try:
+                            os.remove(os.path.join(base, name))
+                        except OSError:
+                            pass
 
         say("Writing the modified IPA")
         modified = os.path.join(work, "modified.ipa")
         _repack(src_dir, modified)
         signer = "modify"
-        final = modified
-
         if signing_option == "default":
-            if cert is None:
-                raise IPAError("No certificate was specified.")
-            if not options.get("remove_provisioning"):
-                provision = cert.get("provision_path")
-                if provision and os.path.isfile(provision):
-                    embedded = os.path.join(app_dir, "embedded.mobileprovision")
-                    try:
-                        shutil.copyfile(provision, embedded)
-                    except OSError as e:
-                        raise IPAError("The provisioning profile could not be embedded (%s)." % e) from e
-                    _repack(src_dir, modified)
-            signer = "prepared"
-            zsign_bin = shutil.which("zsign")
-            if zsign_bin and cert and cert.get("p12_path") and cert.get("provision_path"):
-                say("Signing with zsign")
-                out = os.path.join(work, "zsign.ipa")
-                command = [
-                    zsign_bin,
-                    "-k", cert["p12_path"],
-                    "-p", cert.get("password") or "",
-                    "-m", cert["provision_path"],
-                    "-o", out,
-                    modified,
-                ]
-                try:
-                    proc = subprocess.run(command, capture_output=True, timeout=300)
-                    if proc.returncode == 0 and os.path.isfile(out) and os.path.getsize(out) > 0:
-                        signer = "zsign"
-                        final = out
-                    else:
-                        lines = ((proc.stderr or b"") + (proc.stdout or b"")).decode("utf-8", "replace").strip().splitlines()
-                        notes.append(
-                            "zsign failed%s; used the modified IPA instead." % (": " + lines[-1] if lines else "")
-                        )
-                except (OSError, subprocess.SubprocessError) as e:
-                    notes.append("zsign could not run (%s); used the modified IPA instead." % e)
+            say("Signing the app")
+            _sign_modified(modified, dest_ipa, cert, options, notes, say)
+            signer = "signed"
+        else:
+            say("Saving the modified IPA")
+            os.makedirs(os.path.dirname(dest_ipa) or ".", exist_ok=True)
+            shutil.copyfile(modified, dest_ipa)
 
-        say("Saving the signed IPA")
-        os.makedirs(os.path.dirname(dest_ipa) or ".", exist_ok=True)
-        shutil.copyfile(final, dest_ipa)
         meta, icon = inspect_ipa(dest_ipa)
         meta["signer"] = signer
         meta["notes"] = notes

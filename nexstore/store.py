@@ -37,6 +37,8 @@ class Store:
         self.result = None
         self._task_seq = 0
         self._logs = []
+        self._log_seq = 0
+        self._last_step = (0, "")
         self.state = self._load_state()
         self.log("nexstore: data in %s" % self.data_dir)
 
@@ -52,14 +54,39 @@ class Store:
         return os.path.join(os.path.dirname(self.data_dir), "NexStore")
 
     def log(self, text):
-        line = time.strftime("%H:%M:%S ") + str(text)
+        line = time.strftime("%Y-%m-%d %H:%M:%S ") + str(text)
         with self.lock:
             self._logs.append(line)
-            del self._logs[:-250]
+            del self._logs[:-500]
+            self._log_seq += 1
+            path = self._path("nexstore.log")
+            try:
+                os.makedirs(self.data_dir, exist_ok=True)
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+                if os.path.getsize(path) > (512 << 10):
+                    with open(path, "rb") as handle:
+                        handle.seek(-(128 << 10), os.SEEK_END)
+                        tail = handle.read()
+                    start = tail.find(b"\n") + 1
+                    with open(path, "wb") as handle:
+                        handle.write(tail[start:])
+            except OSError:
+                pass
+
+    def log_lines(self):
+        with self.lock:
+            return list(self._logs)
 
     def print_logs(self):
-        with self.lock:
-            lines = list(self._logs)
+        lines = self.log_lines()
+        try:
+            with open(self._path("nexstore.log"), "r", encoding="utf-8", errors="replace") as handle:
+                disk = handle.read().splitlines()
+            if disk:
+                lines = disk[-300:]
+        except OSError:
+            pass
         print("\n".join(lines) if lines else "No log yet.")
 
     def _default_state(self):
@@ -324,6 +351,8 @@ class Store:
                 "export_dir": self.export_dir,
                 "task": self.task,
                 "result": self.result,
+                "logs": list(self._logs[-300:]),
+                "log_rev": self._log_seq,
             }
             return json.loads(json.dumps(data))
 
@@ -333,6 +362,9 @@ class Store:
             if self.task is not None and self.task["id"] == seq:
                 self.task["step"] = text
                 self.task["progress"] = progress
+                if self._last_step != (seq, text):
+                    self._last_step = (seq, text)
+                    self.log("%s: %s" % (self.task.get("title") or "task", text))
 
     def _start(self, title, job):
         with self.lock:
@@ -349,20 +381,24 @@ class Store:
                 "started": int(time.time()),
             }
 
+        self.log("task start: %s" % title)
+
         def run():
             try:
                 result = job(seq)
             except (net.NetError, sources.RepoError, certs.CertError, ipa.IPAError) as e:
-                self.log("task: %s" % e)
+                self.log("task failed: %s: %s" % (title, e))
                 result = {"ok": False, "warning": False, "title": title, "message": str(e)}
             except Exception as e:  # noqa: BLE001 - show a failure, keep the page alive
-                self.log("task: %r" % e)
+                self.log("task failed: %s: %r" % (title, e))
                 self.log(traceback.format_exc().rstrip())
                 result = {"ok": False, "warning": False, "title": title, "message": "The task failed. Check the log."}
             finally:
                 with self.lock:
                     if self.task is not None and self.task["id"] == seq:
                         self.task = None
+            if isinstance(result, dict):
+                self.log("task end: %s: %s" % (result.get("title") or title, result.get("message") or ""))
             with self.lock:
                 if self.task is None or self.task["id"] != seq:
                     self.result = result
@@ -1202,6 +1238,12 @@ class Store:
         source_ipa = self._path(*str(app.get("path") or "").split("/"))
         if not os.path.isfile(source_ipa):
             raise ipa.IPAError("The app's IPA file is missing. Import it again.")
+        self.log("sign: %s %s with %s (%s)" % (
+            app.get("name") or "app", app.get("version") or "",
+            (cert_record.get("nickname") or (cert_record.get("info") or {}).get("Name") or "certificate")
+            if cert_record else "no certificate",
+            signing_options.get("signing_option") or "default",
+        ))
         new_uuid = app_uuid if signed_old else str(uuidlib.uuid4())
         tmp_dir = self._path("tmp")
         os.makedirs(tmp_dir, exist_ok=True)
@@ -1231,8 +1273,10 @@ class Store:
                 has_icon = False
         now = int(time.time())
         notes = list(meta.get("notes") or [])
-        if meta.get("signer") == "prepared":
-            notes.insert(0, "Certificate profile attached; actual code signing needs zsign (not bundled in a-Shell).")
+        if meta.get("signer") == "signed":
+            notes.insert(0, "Signed with the selected certificate (code signature, entitlements and provisioning profile).")
+        elif meta.get("signer") == "prepared":
+            notes.insert(0, "Certificate profile attached; the app was not code signed.")
         elif meta.get("signer") == "zsign":
             notes.insert(0, "Signed with zsign.")
         elif meta.get("signer") == "modify":
@@ -1279,6 +1323,7 @@ class Store:
             except Exception as e:  # noqa: BLE001
                 install_note = " Install after signing failed: %s" % e
         signer_notes = {
+            "signed": "signed with the selected certificate",
             "zsign": "signed with zsign",
             "prepared": "prepared with the certificate profile attached",
             "modify": "modified only",
